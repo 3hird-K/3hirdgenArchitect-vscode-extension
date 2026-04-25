@@ -1,0 +1,17 @@
+{
+	"compilerOptions": {
+		"module": "Node16",
+		"moduleResolution": "Node16",
+    	"types": ["node", "vscode", "mocha"],
+		"target": "ES2022",
+		"lib": [
+			"ES2022",
+			"DOM"
+		],
+		"sourceMap": true,
+		"rootDir": "src",
+		"strict": true,   
+	},
+	"exclude": ["node_modules", "webview-ui"],
+	"include": ["src/**/*.ts"]
+}

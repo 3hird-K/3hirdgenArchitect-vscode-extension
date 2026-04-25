@@ -1,0 +1,47 @@
+/* App-specific styles */
+/* Most styling is handled by Tailwind CSS and index.css */
+
+/* Smooth animations */
+@keyframes slideInUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+body {
+  animation: fadeIn 0.5s ease-in-out;
+}
+
+/* Smooth transitions for interactive elements */
+button,
+[role="button"],
+select,
+input {
+  transition: all 0.2s ease-in-out;
+}
+
+/* Focus ring animations */
+:focus-visible {
+  outline: 2px solid hsl(var(--accent));
+  outline-offset: 2px;
+}
+
+/* Smooth scroll behavior */
+html {
+  scroll-behavior: smooth;
+}
+
