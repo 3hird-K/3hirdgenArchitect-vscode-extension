@@ -1,180 +1,55 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { BrainCircuit, Layers3, Moon, Sparkles, Sun } from "lucide-react";
+import { BrainCircuit, Moon, RotateCcw, Sun } from "lucide-react";
 
 import { Button } from "./components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./components/ui/card";
-import { Checkbox } from "./components/ui/checkbox";
-import { Label } from "./components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
-import { Separator } from "./components/ui/separator";
+import { ChatMessage } from "./components/chat/ChatMessage";
+import { ThinkingBubble } from "./components/chat/ThinkingBubble";
+import { FinalConfigCard } from "./components/chat/FinalConfigCard";
+import { ChatInput } from "./components/chat/ChatInput";
+import { mockAIResponse } from "./lib/mock-ai";
+import { getVsCodeApi } from "./lib/vscode";
+import type { ChatMessage as ChatMessageType, ConversationPhase, FinalConfig } from "./types/chat";
 
-interface VsCodeAPI {
-  postMessage: (message: unknown) => void;
+function generateId() {
+  return Math.random().toString(36).slice(2, 10);
 }
 
-type ProjectType = "portfolio" | "dashboard" | "pos" | "ecommerce" | "lms" | "saas" | "blog" | "api";
-type Frontend = "nextjs" | "react-vite";
-type Backend = "fastapi" | "next-api";
-type Database = "none" | "supabase" | "neondb" | "mongodb";
-type Auth = "none" | "clerk" | "supabase-auth";
-
-interface DiscoveryAnswers {
-  projectType: ProjectType;
-  hasUsers: boolean;
-  needsPersistence: boolean;
-  needsRealtime: boolean;
-  needsPayments: boolean;
-  wantsAIAssistant: boolean;
-}
-
-interface StackConfig {
-  frontend: Frontend;
-  backend: Backend;
-  database: Database;
-  auth: Auth;
-}
-
-interface Recommendation {
-  databaseRequired: boolean;
-  databaseReason: string;
-  suggested: StackConfig;
-}
-
-interface GenerateMessage {
-  command: "generate";
-  answers: DiscoveryAnswers;
-  config: StackConfig;
-  recommendation: Recommendation;
-}
-
-const PROJECT_OPTIONS: Array<{ value: ProjectType; label: string }> = [
-  { value: "portfolio", label: "Portfolio" },
-  { value: "dashboard", label: "Management Dashboard" },
-  { value: "pos", label: "POS System" },
-  { value: "ecommerce", label: "E-commerce" },
-  { value: "lms", label: "LMS" },
-  { value: "saas", label: "SaaS Product" },
-  { value: "blog", label: "Blog / CMS" },
-  { value: "api", label: "API Only" },
-];
-
-const FRONTEND_OPTIONS: Array<{ value: Frontend; label: string }> = [
-  { value: "nextjs", label: "Next.js 14" },
-  { value: "react-vite", label: "React + Vite" },
-];
-
-const BACKEND_OPTIONS: Array<{ value: Backend; label: string }> = [
-  { value: "fastapi", label: "FastAPI (Python)" },
-  { value: "next-api", label: "Next.js API / Actions" },
-];
-
-const DATABASE_OPTIONS: Array<{ value: Database; label: string }> = [
-  { value: "none", label: "No Database" },
-  { value: "supabase", label: "Supabase" },
-  { value: "neondb", label: "Neon DB" },
-  { value: "mongodb", label: "MongoDB" },
-];
-
-const AUTH_OPTIONS: Array<{ value: Auth; label: string }> = [
-  { value: "none", label: "No Auth" },
-  { value: "clerk", label: "Clerk" },
-  { value: "supabase-auth", label: "Supabase Auth" },
-];
-
-const APP_TYPES_THAT_NEED_DATA: ProjectType[] = ["dashboard", "pos", "ecommerce", "lms", "saas"];
-
-const formatName = (value: string) => {
-  const map: Record<string, string> = {
-    nextjs: "Next.js",
-    "react-vite": "React",
-    fastapi: "FastAPI",
-    "next-api": "Next.js API",
-    none: "None",
-    supabase: "Supabase",
-    neondb: "Neon DB",
-    mongodb: "MongoDB",
-    clerk: "Clerk",
-    "supabase-auth": "Supabase Auth",
-  };
-
-  return map[value] ?? value;
+const GREETING: ChatMessageType = {
+  id: "greeting",
+  role: "assistant",
+  text: "Hey! 👋 I'm your **3hirdGen Architect**.\n\nTell me what you want to build — describe it in your own words, and I'll ask a few follow-up questions to figure out the perfect stack for you.\n\nFor example: *\"I want to build a POS system for a small cafe\"* or *\"I need a SaaS dashboard for managing freelance projects.\"*",
+  phase: "greeting",
+  timestamp: Date.now(),
 };
 
-const getRecommendation = (answers: DiscoveryAnswers): Recommendation => {
-  const databaseRequired =
-    answers.needsPersistence || answers.hasUsers || APP_TYPES_THAT_NEED_DATA.includes(answers.projectType);
-
-  return {
-    databaseRequired,
-    databaseReason: databaseRequired
-      ? "Your workflow requires persistent or shared data, so a database is recommended."
-      : "This can stay static for now. You can skip the database and add one later.",
-    suggested: {
-      frontend: answers.projectType === "portfolio" || answers.projectType === "api" ? "react-vite" : "nextjs",
-      backend: answers.projectType === "api" || answers.needsRealtime || answers.needsPayments ? "fastapi" : "next-api",
-      database: databaseRequired ? (answers.projectType === "blog" ? "mongodb" : "neondb") : "none",
-      auth: answers.hasUsers ? "clerk" : "none",
-    },
-  };
-};
-
-const getVsCodeApi = (): VsCodeAPI | null => {
-  const maybeAcquire = (globalThis as { acquireVsCodeApi?: () => VsCodeAPI }).acquireVsCodeApi;
-  if (typeof maybeAcquire !== "function") return null;
-
-  try {
-    return maybeAcquire();
-  } catch {
-    return null;
-  }
-};
+const SUGGESTION_PROMPTS = [
+  "I want to build a POS system for a restaurant",
+  "I need a SaaS dashboard for project management",
+  "I want to build an e-commerce store",
+  "I need a portfolio site with a blog",
+];
 
 export default function App() {
-  const [answers, setAnswers] = useState<DiscoveryAnswers>({
-    projectType: "saas",
-    hasUsers: true,
-    needsPersistence: true,
-    needsRealtime: false,
-    needsPayments: false,
-    wantsAIAssistant: true,
-  });
-  const [config, setConfig] = useState<StackConfig>({
-    frontend: "nextjs",
-    backend: "fastapi",
-    database: "neondb",
-    auth: "clerk",
-  });
-  const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
+  const [messages, setMessages] = useState<ChatMessageType[]>([GREETING]);
+  const [isThinking, setIsThinking] = useState(false);
   const [isDark, setIsDark] = useState(true);
+  const [phase, setPhase] = useState<ConversationPhase>("greeting");
+  const [finalConfig, setFinalConfig] = useState<FinalConfig | null>(null);
+  const [isGenerated, setIsGenerated] = useState(false);
+
+  const vscode = useMemo(() => getVsCodeApi(), []);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     document.documentElement.classList.add("dark");
   }, []);
 
-  const vscode = useMemo(() => getVsCodeApi(), []);
-  const recommendation = useMemo(() => getRecommendation(answers), [answers]);
-  const steps = ["Discovery", "Recommendation", "Stack", "Review"];
-
-  const updateAnswers = useCallback(<K extends keyof DiscoveryAnswers>(key: K, value: DiscoveryAnswers[K]) => {
-    setAnswers((previous) => ({ ...previous, [key]: value }));
-  }, []);
-
-  const updateConfig = useCallback(<K extends keyof StackConfig>(key: K, value: StackConfig[K]) => {
-    setConfig((previous) => ({ ...previous, [key]: value }));
-  }, []);
-
-  const applyRecommendation = useCallback(() => {
-    setConfig(recommendation.suggested);
-  }, [recommendation]);
-
-  const goToNextStep = useCallback(() => {
-    setCurrentStep((previous) => (Math.min(previous + 1, 4) as 1 | 2 | 3 | 4));
-  }, []);
-
-  const goToPreviousStep = useCallback(() => {
-    setCurrentStep((previous) => (Math.max(previous - 1, 1) as 1 | 2 | 3 | 4));
-  }, []);
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [messages, isThinking, finalConfig]);
 
   const toggleTheme = useCallback(() => {
     setIsDark((previous) => {
@@ -184,329 +59,297 @@ export default function App() {
     });
   }, []);
 
-  const handleGenerate = useCallback(() => {
-    const payload: GenerateMessage = {
-      command: "generate",
-      answers,
-      config,
-      recommendation,
+  const sendMessage = useCallback(
+    async (text: string) => {
+      if (isThinking || phase === "done") return;
+
+      const userMessage: ChatMessageType = {
+        id: generateId(),
+        role: "user",
+        text,
+        timestamp: Date.now(),
+      };
+
+      const updatedHistory = [...messages, userMessage];
+      setMessages(updatedHistory);
+      setIsThinking(true);
+
+      if (vscode) {
+        vscode.postMessage({
+          command: "chat:user_message",
+          text,
+          history: updatedHistory,
+        });
+      }
+
+      try {
+        // In browser mode: use mock AI. In VS Code: the extension sends back a message.
+        if (!vscode) {
+          const response = await mockAIResponse(updatedHistory);
+
+          const assistantMessage: ChatMessageType = {
+            id: generateId(),
+            role: "assistant",
+            text: response.text,
+            phase: response.phase,
+            timestamp: Date.now(),
+          };
+
+          setMessages((prev) => [...prev, assistantMessage]);
+          setPhase(response.phase);
+
+          if (response.finalConfig) {
+            setFinalConfig(response.finalConfig);
+          }
+        }
+      } finally {
+        setIsThinking(false);
+      }
+    },
+    [isThinking, messages, phase, vscode]
+  );
+
+  // Listen for messages coming from the VS Code extension
+  useEffect(() => {
+    if (!vscode) return;
+
+    const handler = (event: MessageEvent) => {
+      const msg = event.data;
+
+      if (msg.command === "chat:thinking") {
+        setIsThinking(true);
+        return;
+      }
+
+      if (msg.command === "chat:assistant_message") {
+        setIsThinking(false);
+        setPhase(msg.phase);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: generateId(),
+            role: "assistant",
+            text: msg.text,
+            phase: msg.phase,
+            timestamp: Date.now(),
+          },
+        ]);
+        return;
+      }
+
+      if (msg.command === "chat:final_config") {
+        setIsThinking(false);
+        setFinalConfig(msg.config);
+        setPhase("recommendation");
+        return;
+      }
+
+      if (msg.command === "chat:error") {
+        setIsThinking(false);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: generateId(),
+            role: "assistant",
+            text: `⚠️ Something went wrong: ${msg.message}`,
+            phase: "clarifying",
+            timestamp: Date.now(),
+          },
+        ]);
+      }
+    };
+
+    window.addEventListener("message", handler);
+    return () => window.removeEventListener("message", handler);
+  }, [vscode]);
+
+  const handleConfirm = useCallback(() => {
+    if (!finalConfig) return;
+
+    const payload = {
+      command: "chat:final_config",
+      config: finalConfig,
     };
 
     if (vscode) {
       vscode.postMessage(payload);
-      return;
+    } else {
+      console.log("[Browser Test] Final config:", payload);
     }
 
-    console.log("[Browser Test] Payload:", payload);
-  }, [answers, config, recommendation, vscode]);
+    setPhase("done");
+    setIsGenerated(true);
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: generateId(),
+        role: "assistant",
+        text: "✅ Architecture generated! Your project scaffold is being created. Check your workspace for the generated files.",
+        phase: "done",
+        timestamp: Date.now(),
+      },
+    ]);
+  }, [finalConfig, vscode]);
+
+  const handleRestart = useCallback(() => {
+    setMessages([GREETING]);
+    setPhase("greeting");
+    setFinalConfig(null);
+    setIsThinking(false);
+    setIsGenerated(false);
+
+    if (vscode) {
+      vscode.postMessage({ command: "chat:reset" });
+    }
+  }, [vscode]);
+
+  const showSuggestions = messages.length === 1 && phase === "greeting";
+  const showFinalConfig = finalConfig !== null && !isGenerated;
 
   return (
-    <main className="min-h-screen bg-background px-4 py-10 text-foreground sm:px-6 lg:px-8">
-      <div className="mx-auto w-full max-w-4xl space-y-8">
-        <motion.header
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4 }}
-          className="space-y-4"
-        >
-          <div className="flex items-start justify-between gap-4">
-            <div className="space-y-3">
-              <p className="text-sm font-semibold uppercase tracking-[0.22em] text-primary">3hirdGen</p>
-              <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">3rd Generation Architect</h1>
-              <p className="max-w-3xl text-lg text-muted-foreground">
-                An AI-assisted architect for generating modern web app scaffolds. Answer a few questions, and get a ready-to-go codebase tailored to your needs. Powered by GPT-4 and trained on best practices from top open-source projects.
-              </p>
-            </div>
-            <Button variant="outline" size="sm" onClick={toggleTheme} className="shrink-0">
-              {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
-              {isDark ? "Light" : "Dark"}
-            </Button>
+    <main className="flex h-screen flex-col bg-background text-foreground">
+      {/* Header */}
+      <motion.header
+        initial={{ opacity: 0, y: -12 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="flex shrink-0 items-center justify-between border-b border-border px-5 py-3"
+      >
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <BrainCircuit className="size-5" />
           </div>
-        </motion.header>
+          <div>
+            <p className="text-sm font-semibold leading-tight">3hirdGen Architect</p>
+            <p className="text-xs text-muted-foreground leading-tight">AI-powered stack wizard</p>
+          </div>
+        </div>
 
-        <section className="space-y-3">
-          <div className="flex items-center gap-3">
-            {steps.map((label, index) => {
-              const stepNumber = (index + 1) as 1 | 2 | 3 | 4;
-              const isActive = currentStep === stepNumber;
-              const isComplete = currentStep > stepNumber;
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" onClick={handleRestart} className="text-muted-foreground hover:text-foreground">
+            <RotateCcw className="size-4" />
+            Reset
+          </Button>
+          <Button variant="ghost" size="sm" onClick={toggleTheme}>
+            {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          </Button>
+        </div>
+      </motion.header>
+
+      {/* Phase indicator */}
+      {phase !== "greeting" && (
+        <div className="flex shrink-0 items-center gap-2 border-b border-border px-5 py-2">
+          {(["discovery", "clarifying", "recommendation", "done"] as ConversationPhase[]).map(
+            (p, i) => {
+              const phases: ConversationPhase[] = ["discovery", "clarifying", "recommendation", "done"];
+              const currentIndex = phases.indexOf(phase === "confirmation" ? "recommendation" : phase);
+              const isActive = p === phase || (p === "recommendation" && phase === "confirmation");
+              const isComplete = i < currentIndex;
 
               return (
-                <div key={label} className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    disabled={stepNumber > currentStep}
-                    onClick={() => setCurrentStep(stepNumber)}
-                    className={`flex h-8 w-8 items-center justify-center rounded-full border text-xs font-semibold transition ${
-                      isActive
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : isComplete
-                          ? "border-primary/40 bg-primary/20 text-primary"
-                          : "border-border bg-card text-muted-foreground"
+                <div key={p} className="flex items-center gap-2">
+                  <div
+                    className={`h-1.5 w-8 rounded-full transition-colors ${
+                      isComplete ? "bg-primary" : isActive ? "bg-primary/60" : "bg-border"
                     }`}
-                  >
-                    {stepNumber}
-                  </button>
-                  <span className={`text-sm ${isActive ? "text-foreground" : "text-muted-foreground"}`}>{label}</span>
-                  {index < steps.length - 1 && <Separator className="w-8" />}
+                  />
+                  {i === 0 && (
+                    <span className="text-xs text-muted-foreground capitalize">{p}</span>
+                  )}
                 </div>
               );
-            })}
-          </div>
-
-          <motion.div
-            key={currentStep}
-            initial={{ width: 0 }}
-            animate={{ width: `${(currentStep / 4) * 100}%` }}
-            transition={{ duration: 0.3 }}
-            className="h-1 rounded-full bg-primary"
-          />
-        </section>
-
-        <AnimatePresence mode="wait">
-          {currentStep === 1 && (
-            <motion.section
-              key="step-1"
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -16 }}
-            >
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-2xl">
-                    <Layers3 className="size-5 text-primary" />
-                    Project Discovery
-                  </CardTitle>
-                  <CardDescription>Define the app type and feature requirements before stack selection.</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-5">
-                  <div className="space-y-2">
-                    <Label htmlFor="project-type">What are you building?</Label>
-                    <Select value={answers.projectType} onValueChange={(value) => updateAnswers("projectType", value as ProjectType)}>
-                      <SelectTrigger id="project-type">
-                        <SelectValue placeholder="Choose project type" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {PROJECT_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Label className="rounded-md border border-border p-3" htmlFor="has-users">
-                      <Checkbox
-                        id="has-users"
-                        checked={answers.hasUsers}
-                        onCheckedChange={(checked) => updateAnswers("hasUsers", Boolean(checked))}
-                      />
-                      User accounts and login
-                    </Label>
-
-                    <Label className="rounded-md border border-border p-3" htmlFor="needs-persistence">
-                      <Checkbox
-                        id="needs-persistence"
-                        checked={answers.needsPersistence}
-                        onCheckedChange={(checked) => updateAnswers("needsPersistence", Boolean(checked))}
-                      />
-                      Persistent records
-                    </Label>
-
-                    <Label className="rounded-md border border-border p-3" htmlFor="needs-realtime">
-                      <Checkbox
-                        id="needs-realtime"
-                        checked={answers.needsRealtime}
-                        onCheckedChange={(checked) => updateAnswers("needsRealtime", Boolean(checked))}
-                      />
-                      Real-time updates
-                    </Label>
-
-                    <Label className="rounded-md border border-border p-3" htmlFor="needs-payments">
-                      <Checkbox
-                        id="needs-payments"
-                        checked={answers.needsPayments}
-                        onCheckedChange={(checked) => updateAnswers("needsPayments", Boolean(checked))}
-                      />
-                      Payments and billing
-                    </Label>
-                  </div>
-
-                  <Label className="rounded-md border border-border p-3" htmlFor="wants-ai">
-                    <Checkbox
-                      id="wants-ai"
-                      checked={answers.wantsAIAssistant}
-                      onCheckedChange={(checked) => updateAnswers("wantsAIAssistant", Boolean(checked))}
-                    />
-                    Use AI assistant for scaffold generation
-                  </Label>
-
-                  <div className="flex justify-end">
-                    <Button onClick={goToNextStep}>Next: Recommendation</Button>
-                  </div>
-                </CardContent>
-              </Card>
-            </motion.section>
+            }
           )}
+          <span className="ml-auto text-xs font-medium capitalize text-muted-foreground">{phase}</span>
+        </div>
+      )}
 
-          {currentStep === 2 && (
-            <motion.section
-              key="step-2"
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -16 }}
-            >
-              <Card className="border-primary/30 bg-primary/5">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-2xl">
-                    <Sparkles className="size-5 text-primary" />
-                    Recommendation
-                  </CardTitle>
-                  <CardDescription>Based on your answers, here is a practical default stack.</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <p>
-                    Database required: <span className="font-semibold">{recommendation.databaseRequired ? "Yes" : "No"}</span>
-                  </p>
-                  <p className="text-muted-foreground">{recommendation.databaseReason}</p>
-                  <p className="text-sm">
-                    Suggested stack: {formatName(recommendation.suggested.frontend)} + {formatName(recommendation.suggested.backend)} +{" "}
-                    {formatName(recommendation.suggested.database)} + {formatName(recommendation.suggested.auth)}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" onClick={applyRecommendation}>
-                      Apply Suggested Stack
-                    </Button>
-                    <Button variant="ghost" onClick={goToPreviousStep}>
-                      Back
-                    </Button>
-                    <Button onClick={goToNextStep}>Next: Stack</Button>
-                  </div>
-                </CardContent>
-              </Card>
-            </motion.section>
-          )}
+      {/* Messages */}
+      <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 py-6">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+          {/* Suggestion chips */}
+          <AnimatePresence>
+            {showSuggestions && (
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                className="flex flex-wrap gap-2 pb-2"
+              >
+                {SUGGESTION_PROMPTS.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    onClick={() => sendMessage(prompt)}
+                    className="rounded-full border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground transition hover:border-primary/40 hover:bg-primary/5 hover:text-foreground"
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-          {currentStep === 3 && (
-            <motion.section
-              key="step-3"
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -16 }}
-            >
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-2xl">Final Stack Selection</CardTitle>
-                  <CardDescription>Adjust anything before generating the payload.</CardDescription>
-                </CardHeader>
-                <CardContent className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label>Frontend</Label>
-                    <Select value={config.frontend} onValueChange={(value) => updateConfig("frontend", value as Frontend)}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {FRONTEND_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Backend API</Label>
-                    <Select value={config.backend} onValueChange={(value) => updateConfig("backend", value as Backend)}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {BACKEND_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Database</Label>
-                    <Select value={config.database} onValueChange={(value) => updateConfig("database", value as Database)}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {DATABASE_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Authentication</Label>
-                    <Select value={config.auth} onValueChange={(value) => updateConfig("auth", value as Auth)}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {AUTH_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="sm:col-span-2 flex gap-2">
-                    <Button variant="ghost" onClick={goToPreviousStep}>
-                      Back
-                    </Button>
-                    <Button onClick={goToNextStep}>Next: Review</Button>
-                  </div>
-                </CardContent>
-              </Card>
-            </motion.section>
-          )}
+          {/* Chat messages */}
+          {messages.map((message) => (
+            <ChatMessage key={message.id} message={message} />
+          ))}
 
-          {currentStep === 4 && (
-            <motion.section
-              key="step-4"
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -16 }}
-            >
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-2xl">
-                    <BrainCircuit className="size-5 text-primary" />
-                    Review and Generate
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <p className="text-sm text-muted-foreground">Payload Preview</p>
-                  <p>
-                    {formatName(config.frontend)} + {formatName(config.backend)} + {formatName(config.database)} + {formatName(config.auth)}
-                  </p>
-                  <p>AI Assistant: {answers.wantsAIAssistant ? "Enabled" : "Disabled"}</p>
-                  <p>Project Type: {answers.projectType}</p>
-                  <div className="flex gap-2">
-                    <Button variant="ghost" onClick={goToPreviousStep}>
-                      Back
-                    </Button>
-                    <Button onClick={handleGenerate}>Generate Architecture</Button>
-                  </div>
-                  {!vscode && <p className="text-sm text-muted-foreground">Running in browser mode. Check console for output payload.</p>}
-                </CardContent>
-              </Card>
-            </motion.section>
-          )}
-        </AnimatePresence>
+          {/* Thinking bubble */}
+          <AnimatePresence>
+            {isThinking && <ThinkingBubble />}
+          </AnimatePresence>
+
+          {/* Final config card */}
+          <AnimatePresence>
+            {showFinalConfig && (
+              <FinalConfigCard
+                config={finalConfig!}
+                onConfirm={handleConfirm}
+                onRestart={handleRestart}
+              />
+            )}
+          </AnimatePresence>
+        </div>
       </div>
+
+      {/* Input */}
+      {phase !== "done" && (
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="shrink-0 border-t border-border px-5 py-4"
+        >
+          <div className="mx-auto w-full max-w-3xl">
+            <ChatInput
+              onSend={sendMessage}
+              disabled={isThinking}
+              placeholder={
+                phase === "greeting"
+                  ? "Describe what you want to build..."
+                  : phase === "recommendation"
+                  ? "Confirm or ask to change something..."
+                  : "Answer the question above..."
+              }
+            />
+            <p className="mt-2 text-center text-xs text-muted-foreground">
+              Press <kbd className="rounded border border-border px-1 py-0.5 font-mono">Enter</kbd> to send ·{" "}
+              <kbd className="rounded border border-border px-1 py-0.5 font-mono">Shift+Enter</kbd> for new line
+              {!vscode && " · Running in browser mode"}
+            </p>
+          </div>
+        </motion.div>
+      )}
+
+      {/* Done state CTA */}
+      {phase === "done" && (
+        <div className="shrink-0 border-t border-border px-5 py-4 text-center">
+          <Button variant="outline" onClick={handleRestart}>
+            <RotateCcw className="size-4" />
+            Start a new project
+          </Button>
+        </div>
+      )}
     </main>
   );
 }
